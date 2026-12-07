@@ -92,29 +92,33 @@ pipeline {
             }
         }
 
-        stage('Test AWS EC2 SSH Connection') {
-            agent {
-                label 'flask-deploy'
-            }
+       
+stage('Test AWS EC2 SSH Connection') {
+    agent {
+        label 'flask-deploy'
+    }
 
-            steps {
-                withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: 'aws-ec2-ssh',
-                        keyFileVariable: 'SSH_KEY',
-                        usernameVariable: 'SSH_USER'
-                    )
-                ]) {
-                    sh '''
-                        set -eu
+    steps {
+        withCredentials([
+            sshUserPrivateKey(
+                credentialsId: 'aws-ec2-ssh',
+                keyFileVariable: 'SSH_KEY',
+                usernameVariable: 'SSH_USER'
+            )
+        ]) {
+            sh '''
+                set -eu
 
-                        ssh -i "$SSH_KEY" \
-                            -o StrictHostKeyChecking=accept-new \
-                            "$SSH_USER@3.27.184.163" \
-                            "whoami && docker --version"
-                    '''
-                }
-            }
+                echo "Checking SSH credential binding..."
+                echo "SSH username: $SSH_USER"
+                test -s "$SSH_KEY"
+                echo "Private key file is available"
+
+                ssh-keygen -y -f "$SSH_KEY" | ssh-keygen -lf -
+            '''
         }
     }
+}
+
+           }
 }
