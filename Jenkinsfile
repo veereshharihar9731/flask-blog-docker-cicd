@@ -91,5 +91,30 @@ pipeline {
                 }
             }
         }
+
+        stage('Test AWS EC2 SSH Connection') {
+            agent {
+                label 'flask-deploy'
+            }
+
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'aws-ec2-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        ssh -i "$SSH_KEY" \
+                            -o StrictHostKeyChecking=accept-new \
+                            "$SSH_USER@3.27.184.163" \
+                            "whoami && docker --version"
+                    '''
+                }
+            }
+        }
     }
 }
