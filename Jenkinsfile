@@ -93,6 +93,7 @@ pipeline {
         }
 
        
+
 stage('Test AWS EC2 SSH Connection') {
     agent {
         label 'flask-deploy'
@@ -101,7 +102,7 @@ stage('Test AWS EC2 SSH Connection') {
     steps {
         withCredentials([
             sshUserPrivateKey(
-                credentialsId: 'aws-ec2-ssh',
+                credentialsId: 'flask-ec2-ssh',
                 keyFileVariable: 'SSH_KEY',
                 usernameVariable: 'SSH_USER'
             )
@@ -109,12 +110,12 @@ stage('Test AWS EC2 SSH Connection') {
             sh '''
                 set -eu
 
-                echo "Checking SSH credential binding..."
-                echo "SSH username: $SSH_USER"
-                test -s "$SSH_KEY"
-                echo "Private key file is available"
+                echo "Testing new EC2 connection..."
 
-                ssh-keygen -y -f "$SSH_KEY" | ssh-keygen -lf -
+                ssh -i "$SSH_KEY" \
+                    -o StrictHostKeyChecking=accept-new \
+                    "$SSH_USER@3.107.195.65" \
+                    "whoami && docker --version && docker ps"
             '''
         }
     }
