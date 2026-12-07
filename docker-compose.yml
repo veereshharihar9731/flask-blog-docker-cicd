@@ -1,0 +1,14 @@
+
+services:
+  flask-blog:
+    build: .
+    container_name: flask-blog-app
+    ports:
+      - "5000:5000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY}
+      SQLALCHEMY_DATABASE_URI: ${SQLALCHEMY_DATABASE_URI}
+    volumes:
+      - ./flaskblog/site.db:/app/flaskblog/site.db
+      - ./flaskblog/static/profile_pics:/app/flaskblog/static/profile_pics
+    restart: unless-stopped
