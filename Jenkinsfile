@@ -92,34 +92,143 @@ pipeline {
             }
         }
 
-       
+        stage('Test AWS EC2 SSH Connection') {
+            agent {
+                label 'flask-deploy'
+            }
 
-stage('Test AWS EC2 SSH Connection') {
-    agent {
-        label 'flask-deploy'
-    }
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'flask-ec2-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
 
-    steps {
-        withCredentials([
-            sshUserPrivateKey(
-                credentialsId: 'flask-ec2-ssh',
-                keyFileVariable: 'SSH_KEY',
-                usernameVariable: 'SSH_USER'
-            )
-        ]) {
-            sh '''
-                set -eu
+                        echo "Testing new EC2 connection..."
 
-                echo "Testing new EC2 connection..."
+                        ssh -i "$SSH_KEY" \
+                            -o StrictHostKeyChecking=accept-new \
+                            "$SSH_USER@3.107.195.65" \
+                            "whoami && docker --version && docker ps"
+                    '''
+                }
+            }
+        }
 
-                ssh -i "$SSH_KEY" \
-                    -o StrictHostKeyChecking=accept-new \
-                    "$SSH_USER@3.107.195.65" \
-                    "whoami && docker --version && docker ps"
-            '''
+        stage('Deploy Flask Blog to AWS EC2') {
+            agent {
+                label 'flask-deploy'
+            }
+
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'flask-ec2-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    ),
+                    string(
+                        credentialsId: 'flask-secret-key',
+                        variable: 'FLASK_SECRET_KEY'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        EC2_HOST="3.107.195.65"
+
+                        echo "Preparing Flask environment file..."
+
+                        printf 'SECRET_KEY=%s\\nSQLALCHEMY_DATABASE_URI=%s\\n' \
+                          "$FLASK_SECRET_KEY" \
+                          'sqlite:////app/flaskblog/site.db' \
+                          | ssh -i "$SSH_KEY" \
+                              -o StrictHostKeyChecking=accept-new \
+                              "$SSH_USER@$EC2_HOST" \
+                              "umask 077 && cat > /home/jenkins-deploy/flask-blog.env"
+
+                        echo "Connecting to EC2 and deploying application..."
+
+                        ssh -i "$SSH_KEY" \
+                            -o StrictHostKeyChecking=accept-new \
+                            "$SSH_USER@$EC2_HOST" \
+                            "bash -s -- '$BUILD_NUMBER'" <<'REMOTE'
+
+                        set -eu
+
+                        BUILD_NUMBER="$1"
+                        IMAGE="veereshharihar/flask-blog:${BUILD_NUMBER}"
+
+                        DATA_DIR="/opt/flask-blog/data"
+                        PROFILE_DIR="/opt/flask-blog/profile_pics"
+
+                        echo "Pulling Docker image: $IMAGE"
+
+                        docker pull "$IMAGE"
+
+                        echo "Preparing persistent application data..."
+
+                        SEED_CONTAINER="flask-blog-seed"
+
+                        docker rm -f "$SEED_CONTAINER" >/dev/null 2>&1 || true
+
+                        docker create --name "$SEED_CONTAINER" "$IMAGE" >/dev/null
+
+                        if [ ! -f "$DATA_DIR/site.db" ]; then
+                            echo "Initializing SQLite database..."
+                            docker cp "$SEED_CONTAINER:/app/flaskblog/site.db" "$DATA_DIR/site.db"
+                        fi
+
+                        if [ -z "$(ls -A "$PROFILE_DIR")" ]; then
+                            echo "Initializing profile pictures..."
+                            docker cp "$SEED_CONTAINER:/app/flaskblog/static/profile_pics/." "$PROFILE_DIR/"
+                        fi
+
+                        docker rm "$SEED_CONTAINER" >/dev/null
+
+                        echo "Replacing previous Flask container..."
+
+                        docker rm -f flask-blog-app >/dev/null 2>&1 || true
+
+                        docker run -d \
+                            --name flask-blog-app \
+                            --restart unless-stopped \
+                            -p 127.0.0.1:5000:5000 \
+                            --env-file /home/jenkins-deploy/flask-blog.env \
+                            -v "$DATA_DIR/site.db:/app/flaskblog/site.db" \
+                            -v "$PROFILE_DIR:/app/flaskblog/static/profile_pics" \
+                            "$IMAGE"
+
+                        echo "Checking Flask application..."
+
+                        for i in $(seq 1 15); do
+                            if curl -fsS http://127.0.0.1:5000/ >/dev/null; then
+                                echo "Flask application is responding successfully"
+                                break
+                            fi
+
+                            if [ "$i" -eq 15 ]; then
+                                docker logs flask-blog-app
+                                echo "Flask application health check failed"
+                                exit 1
+                            fi
+
+                            sleep 2
+                        done
+
+                        echo "Deployment completed successfully!"
+
+                        docker ps --filter name=flask-blog-app
+
+                        REMOTE
+                    '''
+                }
+            }
         }
     }
-}
-
-           }
 }
