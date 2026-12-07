@@ -224,8 +224,7 @@ pipeline {
                         echo "Deployment completed successfully!"
 
                         docker ps --filter name=flask-blog-app
-
-                        REMOTE
+REMOTE
                     '''
                 }
             }
